@@ -15,6 +15,7 @@ A Python API provides the same foundation for AI agents and scripts to extract t
 - Open pages with cookies
 - Display content after JavaScript execution
 - Suppress unnecessary QuickJS network requests and finish post-load processing early when page content stabilizes (see [API.md](docs/API.md) for details and how to disable this)
+- Fetch HTTP and HTTPS by default through `curl_cffi` with a Chrome 136 TLS profile.
 - Use browser-render fallback for pages that QuickJS cannot render correctly
 - Work with text, links, and the DOM from Python
 
@@ -114,7 +115,7 @@ tw https://example.com --debug-log /tmp/tweb-debug.log
 
 ```yaml
 headers:
-  User-Agent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36"
+  User-Agent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36"
 ```
 
 Or:

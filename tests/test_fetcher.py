@@ -5,6 +5,7 @@ from threading import Event
 import unittest
 from unittest.mock import Mock, PropertyMock, patch
 
+from curl_adapter import CurlCffiAdapter
 import requests
 
 from tweb.fetcher import (
@@ -30,7 +31,7 @@ class FetcherTest(unittest.TestCase):
   def tearDown(self) -> None:
     reset_default_headers()
 
-  @patch("tweb.fetcher.requests.request")
+  @patch("tweb.fetcher.requests.Session.request")
   def test_fetch_remote_uses_requests(self, mock_request: Mock) -> None:
     response = Mock()
     response.encoding = "utf-8"
@@ -54,7 +55,7 @@ class FetcherTest(unittest.TestCase):
       stream=True,
     )
 
-  @patch("tweb.fetcher.requests.request")
+  @patch("tweb.fetcher.requests.Session.request")
   def test_fetch_remote_prefers_html_meta_charset_when_header_lacks_charset(self, mock_request: Mock) -> None:
     response = Mock()
     response.encoding = "ISO-8859-1"
@@ -74,7 +75,7 @@ class FetcherTest(unittest.TestCase):
 
     self.assertEqual(resource.content, "<!doctype html><html><head><meta charset=\"utf-8\"></head><body>日本語</body></html>")
 
-  @patch("tweb.fetcher.requests.request")
+  @patch("tweb.fetcher.requests.Session.request")
   def test_fetch_remote_prefers_header_charset_over_meta_charset(self, mock_request: Mock) -> None:
     response = Mock()
     response.encoding = "utf-8"
@@ -91,7 +92,7 @@ class FetcherTest(unittest.TestCase):
 
     self.assertIn("日本語", resource.content)
 
-  @patch("tweb.fetcher.requests.request")
+  @patch("tweb.fetcher.requests.Session.request")
   def test_fetch_remote_normalizes_windows_31j_charset_alias(self, mock_request: Mock) -> None:
     response = Mock()
     response.encoding = "utf-8"
@@ -109,7 +110,7 @@ class FetcherTest(unittest.TestCase):
     self.assertIn("日本語", resource.content)
 
   @patch("tweb.fetcher.requests.compat.chardet.detect", return_value={"encoding": "utf-8"})
-  @patch("tweb.fetcher.requests.request")
+  @patch("tweb.fetcher.requests.Session.request")
   def test_fetch_remote_uses_body_bytes_for_apparent_encoding_without_touching_response_content(
     self,
     mock_request: Mock,
@@ -129,7 +130,7 @@ class FetcherTest(unittest.TestCase):
     self.assertEqual(resource.content, "<html><body>plain ascii</body></html>")
     mock_detect.assert_called_once_with(b"<html><body>plain ascii</body></html>")
 
-  @patch("tweb.fetcher.requests.request")
+  @patch("tweb.fetcher.requests.Session.request")
   def test_fetch_remote_reports_status(self, mock_request: Mock) -> None:
     response = Mock()
     response.encoding = "utf-8"
@@ -155,7 +156,7 @@ class FetcherTest(unittest.TestCase):
       ],
     )
 
-  @patch("tweb.fetcher.requests.request")
+  @patch("tweb.fetcher.requests.Session.request")
   def test_fetch_remote_wraps_requests_errors(self, mock_request: Mock) -> None:
     mock_request.side_effect = requests.RequestException("boom")
 
@@ -209,7 +210,7 @@ class FetcherTest(unittest.TestCase):
     reset_default_headers()
     self.assertEqual(DEFAULT_HEADERS["User-Agent"], original_user_agent)
 
-  @patch("tweb.fetcher.requests.request")
+  @patch("tweb.fetcher.requests.Session.request")
   def test_fetch_remote_logs_sanitized_url_and_headers(self, mock_request: Mock) -> None:
     response = Mock()
     response.encoding = "utf-8"
@@ -236,7 +237,7 @@ class FetcherTest(unittest.TestCase):
     self.assertIn("token=%3Credacted%3E", joined)
     self.assertIn("Authorization': '<redacted>'", joined)
 
-  @patch("tweb.fetcher.requests.request")
+  @patch("tweb.fetcher.requests.Session.request")
   def test_fetch_remote_error_message_sanitizes_url(self, mock_request: Mock) -> None:
     mock_request.side_effect = requests.RequestException(
       "boom for https://example.com/private?token=secret#frag"
@@ -250,7 +251,7 @@ class FetcherTest(unittest.TestCase):
     self.assertNotIn("#frag", message)
     self.assertIn("token=%3Credacted%3E", message)
 
-  @patch("tweb.fetcher.requests.request")
+  @patch("tweb.fetcher.requests.Session.request")
   def test_fetch_remote_defaults_schemeless_host_to_http(self, mock_request: Mock) -> None:
     response = Mock()
     response.encoding = "utf-8"
@@ -273,7 +274,7 @@ class FetcherTest(unittest.TestCase):
       stream=True,
     )
 
-  @patch("tweb.fetcher.requests.request")
+  @patch("tweb.fetcher.requests.Session.request")
   def test_fetch_remote_can_be_cancelled(self, mock_request: Mock) -> None:
     response = Mock()
     response.encoding = "utf-8"
@@ -287,6 +288,13 @@ class FetcherTest(unittest.TestCase):
 
     with self.assertRaises(FetchCancelled):
       fetch_resource("https://example.com", cancelled_event=cancelled)
+
+  def test_create_session_uses_curl_cffi_for_http_and_https(self) -> None:
+    with create_session() as session:
+      adapter = session.get_adapter("https://example.com")
+      self.assertIsInstance(adapter, CurlCffiAdapter)
+      self.assertEqual(adapter.impersonate_browser_type, "chrome136")
+      self.assertIs(session.get_adapter("http://example.com"), adapter)
 
   def test_create_session_seeds_cookies(self) -> None:
     session = create_session({"sid": "abc", "theme": "dark"})

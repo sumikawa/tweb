@@ -19,7 +19,7 @@
 - TUI は Textual を使う
 - インデントは2スペースでタブは使わない
 - キーボード操作は macOS の標準テキスト編集に近い Emacs 準拠を基本方針にする
-- HTTP/HTTPS アクセスは極力既存ライブラリを使い、標準実装は `requests` を優先する
+- HTTP/HTTPS アクセスには、通信に `curl_cffi` を使う `requests` セッションを使用する
 - 特定サイト向けに HTML や API を補完する fetch は入れず、取得層は汎用実装を保つ
 - サイト独自のコードは最小に留め、まず汎用の runtime / DOM / hydration / interaction 側で吸収できないかを優先して検討する
 - やむを得ずサイト独自のコードを追加した場合でも、そのコードは Chrome fallback の恒久代替ではなく QuickJS 側で読める状態まで持っていくことをゴールにする

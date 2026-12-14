@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from contextlib import nullcontext
 import copy
 from dataclasses import dataclass
 from http.cookiejar import CookieJar
@@ -15,19 +16,21 @@ from threading import Event, Lock, local
 from typing import Literal
 from urllib.parse import parse_qsl, quote_plus, urljoin, urlparse, urlunparse
 
+import certifi
+from curl_adapter import CurlCffiAdapter
 import requests
 
 _BASE_DEFAULT_HEADERS = {
   "User-Agent": (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
     "AppleWebKit/537.36 (KHTML, like Gecko) "
-    "Chrome/137.0.0.0 Safari/537.36"
+    "Chrome/136.0.0.0 Safari/537.36"
   ),
   "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
   "Accept-Language": "en-US,en;q=0.9",
   "Cache-Control": "no-cache",
   "Pragma": "no-cache",
-  "Sec-CH-UA": '"Chromium";v="137", "Google Chrome";v="137", "Not/A)Brand";v="24"',
+  "Sec-CH-UA": '"Chromium";v="136", "Google Chrome";v="136", "Not/A)Brand";v="24"',
   "Sec-CH-UA-Mobile": "?0",
   "Sec-CH-UA-Platform": '"macOS"',
   "Sec-Fetch-Dest": "document",
@@ -155,6 +158,10 @@ def _sanitize_query_for_log(query: str) -> str:
 
 def create_session(cookies: dict[str, str] | CookieJar | None = None) -> requests.Session:
   session = requests.Session()
+  session.verify = certifi.where()
+  adapter = CurlCffiAdapter(impersonate_browser_type="chrome136")
+  session.mount("http://", adapter)
+  session.mount("https://", adapter)
   if cookies:
     if isinstance(cookies, dict):
       session.cookies.update(cookies)
@@ -268,15 +275,16 @@ def fetch_resource(
     method,
   )
   if parsed.scheme in {"http", "https"}:
-    return _fetch_remote(
-      target,
-      cancelled_event=cancelled_event,
-      on_status=on_status,
-      session=session,
-      method=method,
-      form_data=form_data,
-      request_headers=request_headers,
-    )
+    with (create_session() if session is None else nullcontext(session)) as http_session:
+      return _fetch_remote(
+        target,
+        cancelled_event=cancelled_event,
+        on_status=on_status,
+        session=http_session,
+        method=method,
+        form_data=form_data,
+        request_headers=request_headers,
+      )
   if method != "get":
     raise FetchError(f"local resource does not support {method.upper()} submit: {target}")
   return _fetch_local(Path(target), encoding=encoding, cancelled_event=cancelled_event, on_status=on_status)
@@ -416,9 +424,10 @@ def fetch_rendered_resource_for_request(
 
 def _fetch_remote(
   url: str,
+  *,
+  session: requests.Session,
   cancelled_event: Event | None = None,
   on_status: StatusCallback | None = None,
-  session: requests.Session | None = None,
   method: str = "get",
   form_data: list[tuple[str, str]] | None = None,
   request_headers: dict[str, str] | None = None,
@@ -432,11 +441,10 @@ def _fetch_remote(
     sanitize_headers_for_log(request_headers),
   )
   try:
-    request = requests.request if session is None else session.request
     headers = dict(DEFAULT_HEADERS)
     if request_headers:
       headers.update(request_headers)
-    response = request(
+    response = session.request(
       method.upper(),
       url,
       data=form_data,
@@ -445,7 +453,11 @@ def _fetch_remote(
       stream=True,
     )
     if response.status_code != 304:
-      response.raise_for_status()
+      try:
+        response.raise_for_status()
+      except requests.RequestException:
+        response.close()
+        raise
   except requests.RequestException as exc:
     LOGGER.exception("remote fetch failed method=%s url=%s", method.upper(), sanitize_url_for_log(url))
     raise FetchError(

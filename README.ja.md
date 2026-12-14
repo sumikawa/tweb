@@ -15,6 +15,7 @@ AI やスクリプトから扱いやすい Python API も用意しており、�
 - Cookie を付けてページを開く
 - JavaScript 実行後の内容を表示する
 - QuickJSで不要な追加通信を抑制し、本文が安定したページではpost-load処理を早めに終える（詳細・無効化は [API.ja.md](docs/API.ja.md)）
+- HTTP/HTTPS の取得には、既定で Chrome 136 の TLS プロファイルを適用した `curl_cffi` を使う。
 - QuickJS だけでは崩れるページで browser-render fallback を使う
 - Python ライブラリとして本文・リンク・DOM を扱う
 
@@ -114,7 +115,7 @@ tw https://example.com --debug-log /tmp/tweb-debug.log
 
 ```yaml
 headers:
-  User-Agent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36"
+  User-Agent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36"
 ```
 
 または:

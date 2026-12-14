@@ -622,7 +622,7 @@ class DocumentApiTest(unittest.TestCase):
     )
     self.assertEqual(text.count("Lead paragraph with enough readable article text to require recovery."), 1)
 
-  @patch("tweb.js_runtime.requests.request")
+  @patch("tweb.js_runtime.requests.Session.request")
   def test_augments_runtime_fetch_json_sections(self, mock_request: Mock) -> None:
     response = Mock()
     response.url = "https://example.com/api/feed"
@@ -3438,7 +3438,7 @@ class DocumentApiTest(unittest.TestCase):
     self.assertEqual(result.button_click["classification"], "network_requested")
     self.assertTrue(result.button_click["blocked_by_policy"])
 
-  @patch("tweb.js_runtime.requests.request")
+  @patch("tweb.js_runtime.requests.Session.request")
   def test_click_button_control_allows_network_policy_and_reports_request(self, mock_request: Mock) -> None:
     response = Mock()
     response.url = "https://example.com/api/profile"

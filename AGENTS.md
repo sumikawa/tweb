@@ -19,7 +19,7 @@
 - Use Textual for the TUI.
 - Indent with 2 spaces; do not use tabs.
 - Base keyboard controls on Emacs conventions close to standard macOS text editing.
-- Prefer existing libraries for HTTP/HTTPS access, using `requests` as the standard implementation.
+- Use `requests` sessions with the `curl_cffi` transport for HTTP/HTTPS access.
 - Keep the fetching layer generic; do not add fetches that supplement HTML or APIs for individual sites.
 - Minimize site-specific code. First consider whether generic runtime, DOM, hydration, or interaction support can address the issue.
 - If site-specific code is unavoidable, aim to make the content readable on the QuickJS side. Do not treat it as a permanent substitute for Chrome fallback.

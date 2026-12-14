@@ -263,8 +263,8 @@ self.AudioContext = AudioContext;
 self.webkitAudioContext = AudioContext;
 
 const navigator = {
-  userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36',
-  appVersion: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36',
+  userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36',
+  appVersion: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36',
   language: 'ja-JP',
   languages: ['ja-JP', 'ja'],
   platform: 'MacIntel',
@@ -298,8 +298,8 @@ const navigator = {
   },
   userAgentData: {
     brands: [
-      { brand: 'Chromium', version: '137' },
-      { brand: 'Google Chrome', version: '137' },
+      { brand: 'Chromium', version: '136' },
+      { brand: 'Google Chrome', version: '136' },
       { brand: 'Not/A)Brand', version: '24' },
     ],
     mobile: false,
@@ -311,10 +311,10 @@ const navigator = {
         model: '',
         platform: 'macOS',
         platformVersion: '10.15.7',
-        uaFullVersion: '137.0.0.0',
+        uaFullVersion: '136.0.0.0',
         fullVersionList: [
-          { brand: 'Chromium', version: '137.0.0.0' },
-          { brand: 'Google Chrome', version: '137.0.0.0' },
+          { brand: 'Chromium', version: '136.0.0.0' },
+          { brand: 'Google Chrome', version: '136.0.0.0' },
         ],
         wow64: false,
       });

@@ -48,7 +48,7 @@ class GenericRuntimeRecoveryTest(unittest.TestCase):
       runtime.eval.assert_not_called()
       runtime.session.request.assert_not_called()
 
-  @patch("tweb.js_runtime.requests.request")
+  @patch("tweb.js_runtime.requests.Session.request")
   @patch("tweb.api.fetch_rendered_resource")
   def test_page_initiated_delayed_json_fetch_uses_generic_recovery(self, chrome: Mock, fetch: Mock) -> None:
     for origin in ("https://note.com/", "https://example.org/"):

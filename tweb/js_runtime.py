@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import base64
 import html
 import hashlib
@@ -29,6 +29,7 @@ from .fetcher import (
   DEFAULT_HEADERS,
   Resource,
   _normalize_encoding_name,
+  create_session,
   fetch_resource,
   resolve_resource_url,
   sanitize_url_for_log,
@@ -2396,23 +2397,16 @@ class QuickJSRuntime:
         headers["referer"] = self.document.source
       headers.setdefault("accept", "*/*")
       headers.setdefault("accept-language", "en-US,en;q=0.9")
-      headers.setdefault(
-        "user-agent",
-        (
-          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
-          "AppleWebKit/537.36 (KHTML, like Gecko) "
-          "Chrome/126.0.0.0 Safari/537.36"
-        ),
-      )
-      request = requests.request if self.session is None else self.session.request
-      response = request(
-        method.upper(),
-        resolved_target,
-        data=body or None,
-        headers=headers or None,
-        timeout=30,
-        stream=False,
-      )
+      headers.setdefault("user-agent", DEFAULT_HEADERS["User-Agent"])
+      with (create_session() if self.session is None else nullcontext(self.session)) as session:
+        response = session.request(
+          method.upper(),
+          resolved_target,
+          data=body or None,
+          headers=headers or None,
+          timeout=30,
+          stream=False,
+        )
       try:
         final_url = str(getattr(response, "url", "") or resolved_target)
         raw_history = getattr(response, "history", ())
