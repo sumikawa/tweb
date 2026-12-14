@@ -585,6 +585,7 @@ class TWebDocument:
     browser_render_policy: BrowserRenderPolicy = "never",
     browser_render_fetcher: BrowserRenderFetcher | None = None,
     use_script_cache: bool = True,
+    render_efficiency: bool = True,
   ) -> None:
     # Reloading must preserve HTTP cookies and remain bounded even if a server
     # keeps returning the same JavaScript challenge.
@@ -596,6 +597,7 @@ class TWebDocument:
         browser_render_policy=browser_render_policy,
         browser_render_fetcher=browser_render_fetcher,
         use_script_cache=use_script_cache,
+        render_efficiency=render_efficiency,
       )
       target = getattr(self._js_runtime, "reload_target", None)
       if target is None or self.browser_rendered_via_chrome:
@@ -625,6 +627,7 @@ class TWebDocument:
     browser_render_policy: BrowserRenderPolicy,
     browser_render_fetcher: BrowserRenderFetcher | None,
     use_script_cache: bool,
+    render_efficiency: bool,
   ) -> None:
     from .js_runtime import JavaScriptRuntimeError, PAGE_EVENT_TIME_LIMIT_SECONDS
 
@@ -659,6 +662,11 @@ class TWebDocument:
           "embedded_scripts_skipped_for_static_page": 1,
         },
         "script_cache": {},
+        "render_efficiency": {
+          "enabled": render_efficiency,
+          "resource_decisions": [],
+          "async_drain_stops": [{"reason": "body-already-readable-static-page", "timer_steps": 0}],
+        },
         "parser_inserted_script_errors": [],
         "ignored_script_errors": [],
         "slow_scripts": [],
@@ -677,6 +685,7 @@ class TWebDocument:
       reset=True,
       enable_script_cache=use_script_cache,
       trusted_script_sources=trusted_script_sources,
+      render_efficiency=render_efficiency,
     )
     runtime.session = create_persistent_session_pool(runtime.session)
     skip_delayed_external_scripts = _should_skip_delayed_external_scripts_for_static_page(
@@ -840,6 +849,7 @@ class TWebDocument:
               reset=True,
               enable_script_cache=use_script_cache,
               trusted_script_sources=trusted_script_sources,
+              render_efficiency=render_efficiency,
             )
             runtime.session = create_persistent_session_pool(runtime.session)
             bootstrap_replays += _replay_bootstrap_scripts(runtime, replayable_bootstrap_scripts)
@@ -927,6 +937,7 @@ class TWebDocument:
             reset=True,
             enable_script_cache=use_script_cache,
             trusted_script_sources=trusted_script_sources,
+            render_efficiency=render_efficiency,
           )
           runtime.session = create_persistent_session_pool(runtime.session)
           bootstrap_replays += _replay_bootstrap_scripts(runtime, replayable_bootstrap_scripts)
@@ -1172,6 +1183,7 @@ class TWebDocument:
       "timings_ms": timings,
       "counts": counts,
       "script_cache": javascript_debug.get("script_cache", {}),
+      "render_efficiency": javascript_debug.get("render_efficiency", {}),
       "parser_inserted_script_errors": javascript_debug.get("parser_inserted_script_errors", []),
       "ignored_script_errors": ignored_script_errors,
       "slow_scripts": sorted(

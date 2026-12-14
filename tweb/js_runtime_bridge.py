@@ -515,7 +515,7 @@ navigator.sendBeacon = function(url, data = '') {
   }
   __twebEnqueueTimer(() => {
     try {
-      __twebHttpRequest('POST', String(url), String(body), JSON.stringify(normalizedHeaders));
+      __twebHttpRequest('POST', String(url), String(body), JSON.stringify(normalizedHeaders), '', 'beacon');
     } catch (_error) {}
   });
   return true;
@@ -845,8 +845,8 @@ function atob(value = '') {
   for (let index = 0; index < input.length; index += 4) {
     const enc1 = __twebBase64Alphabet.indexOf(input.charAt(index));
     const enc2 = __twebBase64Alphabet.indexOf(input.charAt(index + 1));
-    const enc3 = __twebBase64Alphabet.indexOf(input.charAt(index + 2));
-    const enc4 = __twebBase64Alphabet.indexOf(input.charAt(index + 3));
+    const enc3 = index + 2 < input.length ? __twebBase64Alphabet.indexOf(input.charAt(index + 2)) : -1;
+    const enc4 = index + 3 < input.length ? __twebBase64Alphabet.indexOf(input.charAt(index + 3)) : -1;
     const chr1 = (enc1 << 2) | (enc2 >> 4);
     const chr2 = ((enc2 & 15) << 4) | (enc3 >> 2);
     const chr3 = ((enc3 & 3) << 6) | enc4;

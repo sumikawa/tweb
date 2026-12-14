@@ -54,6 +54,7 @@ from .js_runtime_helpers import (
   _split_webpack_jsonp_array_modules,
 )
 from .parser import parse_fragment
+from .render_efficiency import body_signature, diagnostic_url, resource_classification
 
 
 LOGGER = logging.getLogger("tweb")
@@ -455,6 +456,7 @@ class QuickJSRuntime:
   enable_script_cache: bool = True
   external_script_cache: dict[tuple[str, str], ScriptCacheEntry] | None = None
   trusted_script_sources: set[str] | None = None
+  render_efficiency: bool = False
 
   def __post_init__(self) -> None:
     self.trusted_script_sources = set(self.trusted_script_sources or ())
@@ -469,6 +471,8 @@ class QuickJSRuntime:
     self._stats_lock = Lock()
     self._preflight_cache_lock = Lock()
     self._preflight_cache: dict[tuple[str, tuple[str, ...]], bool] = {}
+    self._resource_decisions: list[dict[str, object]] = []
+    self._render_cutoffs: list[dict[str, object]] = []
     self._ctx = quickjs.Context()
     self._initialize_context()
 
@@ -917,6 +921,11 @@ class QuickJSRuntime:
     )
     summary = self._stats.summary()
     summary["parser_inserted_script_errors"] = list(self._parser_inserted_script_errors)
+    summary["render_efficiency"] = {
+      "enabled": self.render_efficiency,
+      "resource_decisions": list(self._resource_decisions),
+      "async_drain_stops": list(self._render_cutoffs),
+    }
     return summary
 
   def has_pending_timer(self, *, max_time_advance_ms: int | None = None) -> bool:
@@ -954,6 +963,7 @@ class QuickJSRuntime:
       max_pending_job_steps=ASYNC_DRAIN_MAX_PENDING_JOBS,
       max_microtask_steps=ASYNC_DRAIN_MAX_MICROTASKS,
       max_wall_time_ms=ASYNC_DRAIN_MAX_WALL_TIME_MS,
+      stop_when_body_stable=self.render_efficiency,
     )
 
   def click_element(
@@ -978,6 +988,9 @@ class QuickJSRuntime:
     self._network_requests = []
     self._allow_navigation_requests = policy == "network"
     self._allow_network_requests = policy == "network"
+    # Page-load optimizations must not suppress an explicitly permitted action.
+    previous_render_efficiency = self.render_efficiency
+    self.render_efficiency = False
     LOGGER.debug(
       "click element start source=%s node=%s policy=%s max_time_advance_ms=%s max_timer_steps=%s tolerate_async_errors_after_dom_update=%s",
       sanitize_url_for_log(self.document.source),
@@ -1034,6 +1047,7 @@ class QuickJSRuntime:
     finally:
       self._allow_navigation_requests = True
       self._allow_network_requests = True
+      self.render_efficiency = previous_render_efficiency
     self.document.sync_title()
     dom_changed = before_snapshot != self._document_snapshot()
     blocked_by_policy = any(request.blocked for request in self._network_requests)
@@ -2076,6 +2090,8 @@ class QuickJSRuntime:
     resolved_target = resolve_resource_url(self.document.source, target)
     if not self.script_source_allowed(resolved_target):
       raise ValueError(f"third-party script blocked: {resolved_target}")
+    if self._resource_blocked(resolved_target, initiator="script"):
+      return Resource(source=resolved_target, content="")
     request_context = self._cache_request_context(resolved_target)
     with self._script_cache_lock:
       cache_entry = self._find_script_cache_entry(resolved_target, request_context=request_context)
@@ -2358,10 +2374,13 @@ class QuickJSRuntime:
     body: str,
     headers_json: str,
     override_mime_type: str = "",
+    initiator: str = "fetch-xhr",
   ) -> str:
     resolved_target = resolve_resource_url(self.document.source, target)
     resolved_target = self._rewrite_x_api_target(resolved_target)
-    blocked = not self._allow_network_requests
+    policy_blocked = not self._allow_network_requests
+    resource_blocked = self._resource_blocked(resolved_target, initiator=initiator, policy_blocked=policy_blocked)
+    blocked = policy_blocked or resource_blocked
     self._network_requests.append(
       ButtonNetworkRequest(
         method=method.upper(),
@@ -2380,7 +2399,7 @@ class QuickJSRuntime:
         {
           "url": resolved_target,
           "status": 0,
-          "statusText": "Blocked by tweb button click policy",
+          "statusText": "Blocked by tweb button click policy" if policy_blocked else "Blocked nonessential resource",
           "ok": False,
           "redirected": False,
           "text": "",
@@ -2494,6 +2513,46 @@ class QuickJSRuntime:
   def runtime_data_network_payloads(self) -> list[dict[str, str]]:
     return list(self._runtime_data_network_payloads)
 
+  def _resource_blocked(self, target: str, *, initiator: str, policy_blocked: bool = False) -> bool:
+    classification = resource_classification(target, initiator=initiator)
+    blocked = policy_blocked or (self.render_efficiency and classification != "content-candidate")
+    if policy_blocked:
+      reason = "button-network-policy"
+      counter = "policy_resources_blocked"
+    elif blocked:
+      reason = "blocked-nonessential-network"
+      counter = "nonessential_resources_blocked"
+    else:
+      reason = "content-candidate" if self.render_efficiency else "efficiency-disabled"
+      counter = "resources_allowed"
+    decision = {
+      "url": diagnostic_url(target),
+      "initiator": initiator,
+      "phase": "script-load" if initiator == "script" else "runtime-network",
+      "classification": classification,
+      "decision": "block" if blocked else "allow",
+      "reason": reason,
+    }
+    with self._stats_lock:
+      self._resource_decisions.append(decision)
+      self._resource_decisions = self._resource_decisions[-64:]
+      self._stats.increment(counter)
+    LOGGER.debug("render resource decision=%s", decision)
+    return blocked
+
+  def _record_drain_stop(self, reason: str, timer_steps: int, **details) -> None:
+    entry = {"reason": reason, "timer_steps": timer_steps, **details}
+    self._render_cutoffs.append(entry)
+    self._render_cutoffs = self._render_cutoffs[-32:]
+    LOGGER.debug("render async drain stop source=%s details=%s", diagnostic_url(self.document.source), entry)
+
+  def _body_stability_signature(self) -> str | None:
+    started_at = _safe_perf_counter()
+    signature = body_signature(self.document, self._style_context())
+    self._stats.add_timing("body_stability_probe", started_at)
+    self._stats.increment("body_stability_probes")
+    return signature
+
   def _get_location_origin(self) -> str:
     parsed = urlparse(self.document.source)
     if not parsed.scheme or not parsed.hostname:
@@ -2535,6 +2594,7 @@ class QuickJSRuntime:
     max_pending_job_steps: int | None = None,
     max_microtask_steps: int | None = None,
     max_wall_time_ms: int | None = None,
+    stop_when_body_stable: bool = False,
   ) -> None:
     started_at = _safe_perf_counter()
     if max_timer_steps is None and len(TWebDocument(self.document).links()) >= 200:
@@ -2551,10 +2611,14 @@ class QuickJSRuntime:
     stable_timer_steps = 0
     pending_job_steps = 0
     microtask_steps = 0
+    last_body_signature = self._body_stability_signature() if stop_when_body_stable else None
+    body_stable_since = int(self._ctx.eval("__twebGetCurrentTime();")) if last_body_signature is not None else None
+    last_content_requests = self._stats.counters.get("resources_allowed", 0)
     for _ in range(limit):
       if max_wall_time_ms is not None:
         elapsed_ms = _elapsed_ms_since(started_at)
         if elapsed_ms is not None and elapsed_ms >= max(0, max_wall_time_ms):
+          self._record_drain_stop("wall-time-budget", timer_steps)
           self._stats.increment("async_drain_early_stops")
           self._stats.add_timing("async_drain", started_at)
           return
@@ -2568,6 +2632,7 @@ class QuickJSRuntime:
         pending_job_steps += 1
         progressed = True
         if max_pending_job_steps is not None and pending_job_steps >= max(0, max_pending_job_steps):
+          self._record_drain_stop("pending-job-budget", timer_steps)
           self._stats.increment("async_drain_early_stops")
           self._stats.add_timing("async_drain", started_at)
           return
@@ -2577,6 +2642,7 @@ class QuickJSRuntime:
           self._stats.increment("microtasks_executed")
           progressed = True
           if max_microtask_steps is not None and microtask_steps >= max(0, max_microtask_steps):
+            self._record_drain_stop("microtask-budget", timer_steps)
             self._stats.increment("async_drain_early_stops")
             self._stats.add_timing("async_drain", started_at)
             return
@@ -2584,6 +2650,7 @@ class QuickJSRuntime:
             pending_job_steps += 1
             progressed = True
             if max_pending_job_steps is not None and pending_job_steps >= max(0, max_pending_job_steps):
+              self._record_drain_stop("pending-job-budget", timer_steps)
               self._stats.increment("async_drain_early_stops")
               self._stats.add_timing("async_drain", started_at)
               return
@@ -2604,6 +2671,7 @@ class QuickJSRuntime:
             pending_job_steps += 1
             progressed = True
             if max_pending_job_steps is not None and pending_job_steps >= max(0, max_pending_job_steps):
+              self._record_drain_stop("pending-job-budget", timer_steps)
               self._stats.increment("async_drain_early_stops")
               self._stats.add_timing("async_drain", started_at)
               return
@@ -2614,8 +2682,27 @@ class QuickJSRuntime:
         self._stats.add_timing("async_drain", started_at)
         self._raise_async_callback_error(exc)
       if not progressed:
+        reason = "timer-budget" if max_timer_steps is not None and timer_steps >= max_timer_steps else "time-window" if self.has_pending_timer() else "work-exhausted"
+        self._record_drain_stop(reason, timer_steps)
         self._stats.add_timing("async_drain", started_at)
         return
+      # Sample after jobs settle, and never truncate a queued fetch or microtask
+      # at the current virtual time. A quiet body must persist across 500ms.
+      if stop_when_body_stable and timer_steps and timer_steps % 8 == 0:
+        signature = self._body_stability_signature()
+        now = int(self._ctx.eval("__twebGetCurrentTime();"))
+        content_requests = self._stats.counters.get("resources_allowed", 0)
+        if signature is None or signature != last_body_signature or content_requests != last_content_requests:
+          last_body_signature = signature
+          body_stable_since = now if signature is not None else None
+        elif body_stable_since is not None and now - body_stable_since >= 500:
+          if not self._ctx.eval("__twebMicrotaskQueue.length > 0;") and self.next_pending_timer_delay_ms() != 0:
+            self._record_drain_stop("body-stable", timer_steps, quiet_ms=now - body_stable_since)
+            self._stats.increment("body_stable_early_stops")
+            self._stats.increment("async_drain_early_stops")
+            self._stats.add_timing("async_drain", started_at)
+            return
+        last_content_requests = content_requests
       jobs_after = self._stats.counters.get("pending_jobs_executed", 0)
       microtasks_after = self._stats.counters.get("microtasks_executed", 0)
       timers_after = self._stats.counters.get("timers_executed", 0)
@@ -2631,6 +2718,7 @@ class QuickJSRuntime:
       if only_stable_timer_progress:
         stable_timer_steps += 1
         if stable_timer_steps >= ASYNC_DRAIN_STABLE_TIMER_EARLY_STOP_STEPS:
+          self._record_drain_stop("stable-timers", timer_steps)
           LOGGER.debug(
             "async drain early stop source=%s reason=stable_timers timer_steps=%d stable_timer_steps=%d pending_job_steps=%d microtask_steps=%d dom_mutations=%d payloads=%d current_script=%s next_timer_delay_ms=%s",
             sanitize_url_for_log(self.document.source),
@@ -2649,6 +2737,7 @@ class QuickJSRuntime:
       else:
         stable_timer_steps = 0
     self._stats.add_timing("async_drain", started_at)
+    self._record_drain_stop("work-limit", timer_steps)
     LOGGER.debug(
       "async drain failed source=%s reason=limit timer_steps=%d stable_timer_steps=%d pending_job_steps=%d microtask_steps=%d max_due_time=%s max_timer_steps=%s max_pending_job_steps=%s max_microtask_steps=%s max_wall_time_ms=%s dom_mutations=%d payloads=%d current_script=%s next_timer_delay_ms=%s navigation_requests=%s network_requests=%s",
       sanitize_url_for_log(self.document.source),
